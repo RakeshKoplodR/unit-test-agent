@@ -11,3 +11,5 @@ class RepairContext(BaseModel):
     failure_log: str
 
     framework: str
+
+    project_structure: str

@@ -9,7 +9,7 @@ class RepaiAgent:
     def repair_test(self, prompt):
         response = self.model.invoke(
             [
-                ("System", SYSTEM_PROMPT),
+                ("system", SYSTEM_PROMPT),
                 ("human", prompt)
             ]
         )

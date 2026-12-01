@@ -13,14 +13,16 @@ class RepairService:
             function,
             generated_test,
             framework,
-            validation_result
+            validation_result,
+            project_structure
         ):
         context = RepairContext(
             function_name=function.name,
             source_code=function.source_code,
             generated_test=generated_test,
             framework=framework,
-            failure_log=validation_result.failure_log
+            failure_log=validation_result.failure_log,
+            project_structure=project_structure
         )
 
         prompt = self.builder.build(context=context)

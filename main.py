@@ -90,11 +90,17 @@ def main():
     repair_service = RepairService()
     function = inventory.functions[0]
     generated_test = Path(failed_result.test_file).read_text(encoding="utf-8")
+    
+    project_path = "/".join(Path(repo_info.local_path).parts[-2:])
+    project_structure = get_project_structure(project_path=project_path)
+    
+
     fixed_test = repair_service.repair_test(
         function=function,
         generated_test=generated_test,
-        framework=framework,
-        validation_result=failed_result
+        framework=framework.test_framework,
+        validation_result=failed_result,
+        project_structure=project_structure
     )
     Path(failed_result.test_file).write_text(fixed_test, encoding="utf-8")
 
@@ -108,6 +114,32 @@ def main():
     print(re_validation.success)
     if not re_validation.success:
         print(f"Still failing with error: {re_validation.failure_log}")
+
+
+def get_project_structure(project_path: str) -> str:
+    root = Path(project_path).resolve()
+
+    structure = []
+
+    for path in sorted(root.rglob("*")):
+        # Ignore unnecessary directories
+        if any(
+            part in {".git", ".venv", "__pycache__", ".pytest_cache"}
+            for part in path.parts
+        ):
+            continue
+
+        relative_path = path.relative_to(root)
+
+        if path.is_dir():
+            structure.append(f"{relative_path}/")
+        else:
+            structure.append(str(relative_path))
+
+    return "\n".join(structure)
+
+
+
 
 
 if __name__=="__main__":
