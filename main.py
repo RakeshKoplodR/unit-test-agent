@@ -60,11 +60,16 @@ def main():
     print("\n========================================================")
     print("STEP 5 :- TEST GENERATION")
     test_service = TestGenerationService()
-    test_service.generate_tests(
+    generated_tests = test_service.generate_tests(
         inventory=inventory,
         framework=framework,
         repo_path=repo_info.local_path
     )
+
+    test_lookup = {
+        test.generated_test_file: test
+        for test in generated_tests
+    }
 
 
     print("\n========================================================")
@@ -88,8 +93,14 @@ def main():
     print("\n========================================================")    
     print("STEP 7 :- FAILED TEST REPAIR")
     repair_service = RepairService()
-    function = inventory.functions[0]
-    generated_test = Path(failed_result.test_file).read_text(encoding="utf-8")
+    # function = inventory.functions[0]
+    # generated_test = Path(failed_result.test_file).read_text(encoding="utf-8")
+
+    generated_test_metadata = test_lookup[failed_result.test_file]
+    if generated_test_metadata is None:
+        raise Exception(f"Could not find metadata for "f"{failed_result.test_file}")
+    function = inventory.get_function(generated_test_metadata.function_name)
+    generated_test = generated_test_metadata.test_code
     
     project_path = "/".join(Path(repo_info.local_path).parts[-2:])
     project_structure = get_project_structure(project_path=project_path)

@@ -19,9 +19,10 @@ class TestGenerationService:
             framework,
             repo_path
     ):
-        #generated_tests = []
+        generated_tests = []
 
         functions = self.selector.select_functions(inventory)
+        #Rakesh: Change functions[:1] to functions
         for function in functions[:1]:
             context = self.context_builder.build(
                 inventory.language,
@@ -31,10 +32,14 @@ class TestGenerationService:
 
             prompt = self.prompt_builder.build_prompt(context=context)
 
-            generated_test = self.agent.generate_test(prompt=prompt)
+            generated_test_code = self.agent.generate_test(prompt=prompt)
 
-            self.writer.save(
-                repo_path,
-                function.file_path,
-                generated_test
+            generated_test = self.writer.save(
+                repo_path=repo_path,
+                source_file=function.file_path,
+                function=function,
+                test_code=generated_test_code
             )
+            generated_tests.append(generated_test)
+
+        return generated_tests
