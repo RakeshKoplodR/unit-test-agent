@@ -21,7 +21,7 @@ class RepairService:
             source_code=function.source_code,
             generated_test=generated_test,
             framework=framework,
-            failure_log=validation_result.failure_log,
+            failure_log=validation_result[0].failure_log,
             project_structure=project_structure
         )
 

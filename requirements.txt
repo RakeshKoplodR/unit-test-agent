@@ -9,3 +9,4 @@ openai
 python-dotenv
 langchain-aws
 boto3
+langgraph
