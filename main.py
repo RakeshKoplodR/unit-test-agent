@@ -1,5 +1,11 @@
 from pathlib import Path
 
+from src.graph.agent_state import AgentState
+from src.graph.nodes.repair_node import RepairNode
+from src.graph.nodes.validate_node import ValidateNode
+from src.repair.repair_agent import RepairAgent
+from src.graph.nodes.generate_node import GenerationNode
+from src.services.generation_service import GenerationService
 from src.services.repair_service import RepairService
 from src.parsers.parser_factory import ParserFactory
 from src.repo_loader.loader import RepositoryLoader
@@ -9,8 +15,13 @@ from src.services.framework_service import FrameworkService
 from src.services.test_generation_service import TestGenerationService
 from dotenv import load_dotenv
 from src.services.validation_service import ValidateService
+from src.graph.workflow import build_worflow
 
 load_dotenv()
+
+
+MAX_REPAIR_ATTEMPTS = 3
+GITHUB_URL = "https://github.com/RakeshKoplodR/demo_git_project"
 
 def main():
 
@@ -19,8 +30,9 @@ def main():
     loader = RepositoryLoader()
     #https://github.com/RakeshKoplodR/demo_git_project
     #https://github.com/pallets/flask
-    repo_info = loader.clone_repository(github_url="https://github.com/RakeshKoplodR/demo_git_project")
+    repo_info = loader.clone_repository(github_url=GITHUB_URL)
     print(repo_info.model_dump())
+    repo_path = Path(repo_info.local_path).resolve()
 
     
     print("\n========================================================")
@@ -46,7 +58,6 @@ def main():
     )
     print(inventory.get_statistics())
 
-
     print("\n========================================================")
     print("STEP 4 :- FRAMEWORK MAPPING")
     framework_service = FrameworkService()
@@ -56,75 +67,139 @@ def main():
     )
     print(framework.model_dump_json())
 
-
     print("\n========================================================")
-    print("STEP 5 :- TEST GENERATION")
-    test_service = TestGenerationService()
-    generated_tests = test_service.generate_tests(
+    print("STEP 5 :- LANGGRAPH INITIALIZATION")
+    workflow = initialize_workflow(
         inventory=inventory,
         framework=framework,
-        repo_path=repo_info.local_path
+        repo_path=repo_path
     )
 
-    test_lookup = {
-        test.generated_test_file: test
-        for test in generated_tests
+    print("\n========================================================")
+    print("STEP 6 :- INITIALIZE AGENT STATE")
+    initial_state = create_initial_state(
+        repo_path=str(repo_path),
+        inventory=inventory,
+        framework=framework
+    )
+
+    print("\n========================================================")
+    print("STEP 7 :- EXECUTING LANGGRAPH WORKFLOW")
+    final_state = workflow.invoke(
+        initial_state,
+        config={
+            "recursion_limit": 100
+        }
+    )
+
+    # final_state = {}
+
+    # for mode, event in workflow.stream(
+    #     initial_state,
+    #     config={
+    #         "recursion_limit": 100
+    #     },
+    #     stream_mode=["updates", "values"]
+    # ):
+    #     if mode == "updates":
+    #         print("\n========== LANGGRAPH UPDATE ==========")
+    #         print(event)
+
+    #     elif mode == "values":
+    #         final_state = event
+    
+
+    print("\n========================================================")
+    print("STEP 8 :- WORKFLOW RESULTS")
+    success = display_workflow_results(final_state=final_state)
+
+    if success:
+        print("UNIT TEST GENERATION COMPLETED SUCCESSFULLY")
+    else:
+        print("UNIT TEST GENERATION COMPLETED WITH FAILURES")
+
+
+ # ========================================================
+ # LANGGRAPH WORKFLOW INITIALIZATION
+ # ========================================================
+def initialize_workflow(
+        inventory,
+        framework,
+        repo_path
+ ):
+    print("\n========================================================")
+    print("INITIALIZING LANGGRAPH WORKFLOW")
+    
+    test_generation_service = TestGenerationService()
+    generation_service = GenerationService(test_generation_service=test_generation_service)
+    generation_node = GenerationNode(generation_service=generation_service)
+
+    validation_service = ValidateService()
+    validate_node = ValidateNode(validation_service=validation_service)
+
+    repair_agent = RepairAgent()
+    repair_service = RepairService(repair_agent=repair_agent)
+    repair_node = RepairNode(repair_service=repair_service)
+
+    workflow = build_worflow(
+        generate_node=generation_node,
+        validate_node=validate_node,
+        repair_node=repair_node
+    )
+
+    return workflow
+
+
+def create_initial_state(
+        repo_path,
+        inventory,
+        framework
+):
+    return {
+        "repo_path": str(repo_path),
+        "function_info": inventory,
+        "framework": framework,
+        "generatrd_tests": [],
+        "validation_result": None,
+        "failed_test_ids": [],
+        "repair_attempts": {},
+        "repair_errors": {},
+        "max_repair_attempts": MAX_REPAIR_ATTEMPTS,
+        "workflow_status": "running"
     }
 
+def display_workflow_results(final_state: AgentState):
+    validation_result = final_state.get("validation_result")
+    generated_tests = final_state.get("generated_tests", [])
+    repair_attempts = final_state.get("repair_attempts", {})
+    repair_errors = final_state.get("repair_errors", {})
+    failed_test_ids = final_state.get("failed_test_ids", [])
+    success = bool(
+        validation_result is not None
+        and validation_result.success
+    )
 
-    print("\n========================================================")
-    print("STEP 6 :- TEST VALIDATION")
-    validation_service = ValidateService()
-    validation_results = validation_service.validate(repo_path=repo_info.local_path)
-    failed_result = None
-    for result in validation_results:
-        print(f"{result.test_file}")
-        print(f"\n Success: {result.success}")
-        if not result.success:
-            failed_result = result
-            print(result.failure_log)
-            break
-
-    if not failed_result:
-        print("All generated tests passed.")
-        return
-
-
-    print("\n========================================================")    
-    print("STEP 7 :- FAILED TEST REPAIR")
-    repair_service = RepairService()
-    # function = inventory.functions[0]
-    # generated_test = Path(failed_result.test_file).read_text(encoding="utf-8")
-
-    generated_test_metadata = test_lookup[failed_result.test_file]
-    if generated_test_metadata is None:
-        raise Exception(f"Could not find metadata for "f"{failed_result.test_file}")
-    function = inventory.get_function(generated_test_metadata.function_name)
-    generated_test = generated_test_metadata.test_code
-    
-    project_path = "/".join(Path(repo_info.local_path).parts[-2:])
-    project_structure = get_project_structure(project_path=project_path)
+    print(f"\nWorflow Success: {success}")
+    #print(f"\nGenerated Tests: {generated_tests}")
+    print(f"\nFailed Tests: {failed_test_ids}")
+    print(f"\nTotal repair attempts: {sum(repair_attempts.values())}")
+    if validation_result is not None:
+        print(f"\nValidation Exit Code: {validation_result.exit_code}")
+    if repair_attempts:
+        print(f"\nRepair attempts:")
+        for test_id, attempts in repair_attempts.items():
+            print(f"{test_id} {attempts}")
+    if repair_errors:
+            print(f"\nRepair errors:")
+            for test_id, error in repair_errors.items():
+                print(f"{test_id} {error}")
+    if not success:
+        print(f"\Remaining Failed Tests:")
+        for test_id in failed_test_ids:
+            print(test_id)
+    return success
     
 
-    fixed_test = repair_service.repair_test(
-        function=function,
-        generated_test=generated_test,
-        framework=framework.test_framework,
-        validation_result=failed_result,
-        project_structure=project_structure
-    )
-    Path(failed_result.test_file).write_text(fixed_test, encoding="utf-8")
-
-
-    print("\n========================================================")
-    print("STEP 8 :- TEST RE-VALIDATION")
-    re_validation = validation_service.validator.validate_test(
-        repo_info.local_path,
-        failed_result.test_file
-    )
-    print(re_validation.success)
-    if not re_validation.success:
-        print(f"Still failing with error: {re_validation.failure_log}")
 
 
 def get_project_structure(project_path: str) -> str:
