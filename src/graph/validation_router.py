@@ -10,7 +10,7 @@ class ValidationRouter:
         result = state['validation_result']
 
         if result.success:
-            return "end"
+            return "git_commit"
 
         failed_ids = state.get("failed_test_ids",[])
         if not failed_ids:

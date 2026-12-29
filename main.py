@@ -15,7 +15,8 @@ from src.services.framework_service import FrameworkService
 from src.services.test_generation_service import TestGenerationService
 from dotenv import load_dotenv
 from src.services.validation_service import ValidateService
-from src.graph.workflow import build_worflow
+from src.graph.workflow import build_workflow
+from src.graph.nodes.git_commit_node import git_commit_node as git_commit_node_function
 
 load_dotenv()
 
@@ -141,10 +142,25 @@ def initialize_workflow(
     repair_service = RepairService(repair_agent=repair_agent)
     repair_node = RepairNode(repair_service=repair_service)
 
-    workflow = build_worflow(
+    # Initialize Git configuration
+    def initialize_git_commit_node():
+
+        return lambda state: git_commit_node_function({
+            **state,
+            "repo_path": str(repo_path),
+            "branch_name": "feature/generated-unit-tests",
+            "commit_message": "test: add generated unit test cases",
+            "git_remote": "origin"
+        })
+
+    # Initialize nodes
+    git_commit_node = initialize_git_commit_node()
+
+    workflow = build_workflow(
         generate_node=generation_node,
         validate_node=validate_node,
-        repair_node=repair_node
+        repair_node=repair_node,
+        git_commit_node=git_commit_node
     )
 
     return workflow
@@ -165,7 +181,10 @@ def create_initial_state(
         "repair_attempts": {},
         "repair_errors": {},
         "max_repair_attempts": MAX_REPAIR_ATTEMPTS,
-        "workflow_status": "running"
+        "workflow_status": "running",
+        "branch_name": "feature/generated-unit-tests",
+        "commit_message": "test: add generated unit test cases",
+        "git_remote": "origin"
     }
 
 def display_workflow_results(final_state: AgentState):
@@ -197,6 +216,24 @@ def display_workflow_results(final_state: AgentState):
         print(f"\Remaining Failed Tests:")
         for test_id in failed_test_ids:
             print(test_id)
+
+    git_result = final_state.get("git_commit_result", {})
+
+    print("\nGit Operation Result")
+    print("--------------------")
+
+    print("Success:", git_result.get("success"))
+
+    print("Commit Hash:", git_result.get("commit_hash"))
+
+    print("Message:", git_result.get("message"))
+
+    print("Committed Files:", git_result.get("committed_files"))
+
+    print("Push Success:", git_result.get("push_success"))
+
+    print("Error:", git_result.get("error"))
+    
     return success
     
 
